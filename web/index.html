@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ren'Py Gallery Unlocker</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Ren'Py Gallery Unlocker</h1>
+    <button id="backups" class="quiet">Open backup folder</button>
+  </header>
+  <p id="error" class="error" role="alert" hidden></p>
+
+  <section id="choose">
+    <p>Choose a game on this PC. Nothing changes until you press Unlock, and Undo takes it back.</p>
+    <h2>Games found</h2>
+    <p id="looking" class="hint">Looking in Steam, itch, Downloads, Desktop, Documents and Games…</p>
+    <ul id="games"></ul>
+    <h2>Another folder</h2>
+    <form id="by-path">
+      <input id="path" aria-label="Folder of the game" placeholder="Paste the folder of the game" autocomplete="off" spellcheck="false">
+      <button>Open</button>
+      <button type="button" id="browse" class="plain">Browse</button>
+    </form>
+    <div id="browser" hidden>
+      <p class="hint" id="here"></p>
+      <ul id="folders"></ul>
+    </div>
+  </section>
+
+  <section id="game" hidden>
+    <button id="back" class="quiet">Back to all games</button>
+    <h2 id="name"></h2>
+    <p id="where" class="hint"></p>
+    <p id="done" class="good" role="status" hidden></p>
+    <p id="problem" class="error" hidden></p>
+    <div id="work">
+      <label class="card"><input type="checkbox" id="pictures" checked>
+        <span><strong>Gallery pictures</strong><span id="picture-count"></span></span></label>
+      <label class="card"><input type="checkbox" id="scenes" checked>
+        <span><strong>Replay scenes</strong><span id="scene-count"></span></span></label>
+    </div>
+    <ul id="notes" class="hint"></ul>
+    <p id="buttons">
+      <button id="unlock">Unlock</button>
+      <button id="undo" class="plain">Undo</button>
+      <button id="full" class="plain" hidden>Put back the full old file</button>
+    </p>
+    <p id="undo-hint" class="hint" hidden>You have played since the unlock. Undo keeps that progress and locks only what this tool opened. The full old file also takes your progress back to before the unlock.</p>
+    <details id="names"><summary>Show the names (they may spoil the story)</summary><p></p></details>
+    <details id="files"><summary>Files this tool changes</summary><ul></ul></details>
+  </section>
+</main>
+</body>
+</html>
