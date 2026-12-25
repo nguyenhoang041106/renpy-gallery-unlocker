@@ -50,3 +50,9 @@ func (p Places) SaveFolders(g *Game) []string {
 
 // Tokens is the folder with the keys Ren'Py made on this PC.
 func (p Places) Tokens(g *Game) string { return filepath.Join(p.root(g), "tokens") }
+
+// inside reports whether a file is below a folder.
+func inside(folder, file string) bool {
+	rel, err := filepath.Rel(folder, file)
+	return err == nil && rel != "." && filepath.IsLocal(rel)
+}
