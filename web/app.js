@@ -51,15 +51,18 @@ function show(v) {
   $("done").hidden = !v.Done;
   $("problem").textContent = v.Problem;
   $("problem").hidden = !v.Problem;
-  $("work").hidden = v.Pictures + v.Scenes === 0;
+  $("work").hidden = v.Pictures + v.Scenes + v.Locks === 0;
   const unknown = v.Files.length === 0; // no progress file yet
   const text = (n, word, locked) => unknown && n ? `${n} ${word}${n === 1 ? "" : "s"}` : say(n, word, locked);
-  $("picture-count").textContent = text(v.Pictures, "picture", v.LockedPictures);
-  $("scene-count").textContent = text(v.Scenes, "scene", v.LockedScenes);
-  $("pictures").disabled = !v.LockedPictures;
-  $("scenes").disabled = !v.LockedScenes;
-  $("pictures").checked = v.LockedPictures > 0;
-  $("scenes").checked = v.LockedScenes > 0;
+  const card = (box, count, word, n, locked) => {
+    $(count).textContent = text(n, word, locked);
+    $(box).disabled = !locked;
+    $(box).checked = locked > 0;
+  };
+  card("pictures", "picture-count", "picture", v.Pictures, v.LockedPictures);
+  card("scenes", "scene-count", "scene", v.Scenes, v.LockedScenes);
+  card("locks", "lock-count", "mark", v.Locks, v.LockedLocks);
+  $("lock-card").hidden = !v.Locks;
   $("notes").replaceChildren(...v.Notes.map((n) => {
     const li = document.createElement("li");
     li.textContent = n;
@@ -81,9 +84,10 @@ function show(v) {
 }
 
 function ready() {
-  $("unlock").disabled = !($("pictures").checked || $("scenes").checked);
+  $("unlock").disabled = !boxes.some((b) => $(b).checked);
 }
-$("pictures").onchange = $("scenes").onchange = ready;
+const boxes = ["pictures", "scenes", "locks"];
+boxes.forEach((b) => ($(b).onchange = ready));
 
 async function open(p) {
   const v = await call("api/open", { Path: p });
@@ -100,7 +104,9 @@ async function change(url, body) {
   else buttons.forEach((b, i) => (b.disabled = before[i]));
 }
 
-$("unlock").onclick = () => change("api/unlock", { Pictures: $("pictures").checked, Scenes: $("scenes").checked });
+$("unlock").onclick = () => change("api/unlock", {
+  Pictures: $("pictures").checked, Scenes: $("scenes").checked, Locks: $("locks").checked,
+});
 $("undo").onclick = () => change("api/undo", {});
 $("full").onclick = () => change("api/undo", { Full: true });
 $("backups").onclick = () => call("api/backups", {});

@@ -1,0 +1,10 @@
+define config.name = "The Night Train"
+define config.version = "1.0"
+define config.save_directory = "nighttrain-test-1700000001"
+define config.screen_width = 640
+define config.screen_height = 360
+define config.window_title = "The Night Train"
+define config.has_sound = False
+define config.has_music = False
+define config.has_voice = False
+define config.main_menu_music = None

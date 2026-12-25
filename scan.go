@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -20,6 +21,7 @@ type Game struct {
 	SaveDir  string // config.save_directory, empty when the game sets none
 	Pictures []string
 	Scenes   []string
+	Locks    []Lock // marks of the game's own
 	// Set when the game works out names while it runs, so that every picture
 	// or scene it has is taken.
 	AllPictures, AllScenes bool
@@ -27,13 +29,13 @@ type Game struct {
 
 	images, labels map[string]bool
 	found          findings
+	own            ownLocks
 }
 
 type findings struct {
 	images, maybe, labels  map[string]bool
 	anyImage, anyLabel     bool
 	maybeAny, gallery      bool
-	ownLocks, ownConds     int
 	saveDir, name          string
 	saveDirBad, hasScripts bool
 }
@@ -214,12 +216,25 @@ func (g *Game) readCompiled(data []byte) error {
 	if err != nil {
 		return err
 	}
+	var marks []mark
+	at := func(o *Node, rank int, kind, name string) { marks = append(marks, mark{lineOf(o), rank, kind, name}) }
 	for _, o := range p.Objects {
 		switch o.Class[strings.LastIndexByte(o.Class, '.')+1:] {
+		case "Init":
+			at(o, 0, "init", "")
+		case "Screen":
+			if n := o.State.Get("screen"); n != nil && n.State.Get("name") != nil {
+				at(o, 1, "screen", codeText(n.State.Get("name")))
+			}
+		case "Jump":
+			at(o, 2, "jump", codeText(o.State.Get("target")))
+		case "Call":
+			at(o, 2, "jump", codeText(o.State.Get("label")))
 		case "Label":
 			for _, field := range []string{"name", "_name"} {
 				if n := o.State.Get(field); n != nil && n.Kind == KText {
 					g.labels[n.Text] = true
+					at(o, 1, "label", n.Text)
 				}
 			}
 		case "Image":
@@ -230,18 +245,45 @@ func (g *Game) readCompiled(data []byte) error {
 			}
 		case "Define", "Default":
 			store, name := o.State.Get("store"), o.State.Get("varname")
+			if store != nil && name != nil {
+				at(o, 1, "default", store.Text+"."+name.Text)
+				at(o, 2, "code", "= "+codeText(o.State.Get("code")))
+			}
 			if store != nil && name != nil && store.Text == "store.config" {
 				g.readCode("config." + name.Text + " = " + codeText(o.State.Get("code")))
 			}
 		case "PyExpr":
 			g.readCode(codeText(o))
+			if useful.MatchString(codeText(o)) {
+				at(o, 2, "code", codeText(o))
+			}
 		case "PyCode":
 			if o.State != nil && len(o.State.Items) > 1 && o.State.Items[1].Kind == KText {
 				g.readCode(o.State.Items[1].Text)
+				if useful.MatchString(codeText(o)) {
+					at(o, 2, "code", codeText(o))
+				}
 			}
 		}
 	}
+	g.own.units = append(g.own.units, units(marks)...)
 	return nil
+}
+
+// lineOf returns the line of the script that an object was made from.
+func lineOf(o *Node) int {
+	n := o.State.Get("linenumber")
+	if n == nil && o.Args != nil && len(o.Args.Items) > 2 { // PyExpr
+		n = o.Args.Items[2]
+	}
+	if n == nil && o.State != nil && len(o.State.Items) > 2 && len(o.State.Items[2].Items) > 1 { // PyCode
+		n = o.State.Items[2].Items[1]
+	}
+	if n == nil {
+		return 0
+	}
+	line, _ := strconv.Atoi(n.Text)
+	return line
 }
 
 // codeText returns the code in a PyExpr or PyCode.
@@ -272,6 +314,7 @@ func (g *Game) readSource(text string) {
 		g.images[words(m[1])] = true
 	}
 	g.readCode(text)
+	g.own.units = append(g.own.units, units(sourceMarks(text))...)
 }
 
 var worthReading = regexp.MustCompile(`unlock|Replay|seen_|Gallery|condition|image|config`)
@@ -310,15 +353,6 @@ func (g *Game) readCode(code string) {
 			literal(c, f.labels, &f.anyLabel, 1, "label")
 		case "Replay":
 			literal(c, f.labels, &f.anyLabel, 1, "label")
-			for i, a := range c.args {
-				if (a.name == "locked" || a.name == "" && i == 2) && !(len(a.code) == 1 && (a.code[0].text == "None" || a.code[0].text == "False")) {
-					f.ownLocks++
-				}
-			}
-		case "condition":
-			if c.object != "" {
-				f.ownConds++
-			}
 		case "image":
 			if c.object == "renpy" && len(c.args) > 1 {
 				if s, ok := plainText(c.args[0].code); ok {
@@ -347,6 +381,8 @@ func (g *Game) finish() error {
 		return errors.New("this game works out the name of its save folder while it runs, which this version does not support yet")
 	}
 	g.SaveDir, g.Name = f.saveDir, f.name
+	g.own.extra = g.readCode
+	g.own.find()
 	if g.Name == "" {
 		g.Name = filepath.Base(g.Folder)
 	}
@@ -371,9 +407,9 @@ func (g *Game) finish() error {
 		}
 	}
 	g.Pictures, g.Scenes = sorted(f.images), sorted(scenes)
-	if n := f.ownLocks + f.ownConds; n > 0 {
-		g.Notes = append(g.Notes, fmt.Sprintf("%d entries also use a lock of the game's own, which this version does not open yet.", n))
-	}
+	var notes []string
+	g.Locks, notes = g.own.locks()
+	g.Notes = append(g.Notes, notes...)
 	return nil
 }
 

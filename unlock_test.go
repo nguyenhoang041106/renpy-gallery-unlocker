@@ -19,8 +19,21 @@ type fixture struct {
 // newFixture is the test game with the saves of a player who has only seen
 // the sunrise, in the three places where Ren'Py keeps them.
 func newFixture(t *testing.T) *fixture {
+	return fixtureOf(t, harbour(t), realSave, realTokens)
+}
+
+// newTrain is the test game that keeps its own marks.
+func newTrain(t *testing.T) *fixture {
+	files := map[string]string{}
+	for _, n := range []string{"options.rpyc", "script.rpyc"} {
+		files["game/"+n] = string(readFile(t, "testdata/own-8.3.4/"+n))
+	}
+	return fixtureOf(t, files, "testdata/own-8.3.4/persistent", "testdata/own-8.3.4/tokens")
+}
+
+func fixtureOf(t *testing.T, files map[string]string, realSave, realTokens string) *fixture {
 	t.Helper()
-	dir, saves := write(t, harbour(t)), t.TempDir()
+	dir, saves := write(t, files), t.TempDir()
 	f := &fixture{game: scan(t, dir)}
 	f.Tool = &Tool{
 		Places:  Places{GOOS: "windows", Env: func(k string) string { return map[string]string{"RENPY_PATH_TO_SAVES": saves}[k] }},
@@ -58,7 +71,7 @@ func TestUnlocksEveryCopyAndUndoPutsBackTheSameBytes(t *testing.T) {
 	if st.LockedPictures != 4 || st.LockedScenes != 2 || st.CanUndo {
 		t.Errorf("before: %+v", st)
 	}
-	rec, err := f.Unlock(f.game, true, true)
+	rec, err := f.Unlock(f.game, Choice{true, true, true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,13 +101,13 @@ func TestUnlocksEveryCopyAndUndoPutsBackTheSameBytes(t *testing.T) {
 
 func TestUnlocksOnlyWhatWasAsked(t *testing.T) {
 	f := newFixture(t)
-	if _, err := f.Unlock(f.game, true, false); err != nil {
+	if _, err := f.Unlock(f.game, Choice{Pictures: true}); err != nil {
 		t.Fatal(err)
 	}
 	if f.seen(t, f.copies[0], beach) || !f.seen(t, f.copies[0], boat) {
 		t.Error("pictures only")
 	}
-	if _, err := f.Unlock(f.game, false, true); err != nil {
+	if _, err := f.Unlock(f.game, Choice{Scenes: true}); err != nil {
 		t.Fatal(err)
 	}
 	if !f.seen(t, f.copies[0], beach) {
@@ -114,9 +127,9 @@ func TestUnlocksOnlyWhatWasAsked(t *testing.T) {
 
 func TestNothingLeftToUnlock(t *testing.T) {
 	f := newFixture(t)
-	f.Unlock(f.game, true, true)
+	f.Unlock(f.game, Choice{true, true, true})
 	before := readFile(t, f.copies[0])
-	if _, err := f.Unlock(f.game, true, true); !errors.Is(err, errAllOpen) {
+	if _, err := f.Unlock(f.game, Choice{true, true, true}); !errors.Is(err, errAllOpen) {
 		t.Errorf("got %v", err)
 	}
 	if !bytes.Equal(before, readFile(t, f.copies[0])) {
@@ -133,7 +146,7 @@ func (f *fixture) play(t *testing.T, k Key) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		out, err := p.With([]Key{k})
+		out, err := p.With([]Key{k}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -144,7 +157,7 @@ func (f *fixture) play(t *testing.T, k Key) {
 func TestUndoKeepsLaterProgress(t *testing.T) {
 	f := newFixture(t)
 	later := Key{"cg later", true}
-	f.Unlock(f.game, true, true)
+	f.Unlock(f.game, Choice{true, true, true})
 	f.play(t, later)
 	if st, _ := f.Status(f.game); !st.PlayedSince {
 		t.Error("did not notice that the file changed")
@@ -164,9 +177,9 @@ func TestUndoKeepsLaterProgress(t *testing.T) {
 
 func TestFullCopyCanBePutBack(t *testing.T) {
 	f := newFixture(t)
-	f.Unlock(f.game, true, false)
+	f.Unlock(f.game, Choice{Pictures: true})
 	f.play(t, Key{"cg later", true})
-	f.Unlock(f.game, false, true)
+	f.Unlock(f.game, Choice{Scenes: true})
 	if err := f.Undo(f.game, true); err != nil {
 		t.Fatal(err)
 	}
@@ -178,11 +191,11 @@ func TestFullCopyCanBePutBack(t *testing.T) {
 func TestLeavesARunningGameAlone(t *testing.T) {
 	f := newFixture(t)
 	f.running = []string{"Harbour.exe"}
-	if _, err := f.Unlock(f.game, true, true); err == nil || !strings.Contains(err.Error(), "Harbour.exe") {
+	if _, err := f.Unlock(f.game, Choice{true, true, true}); err == nil || !strings.Contains(err.Error(), "Harbour.exe") {
 		t.Errorf("unlock: %v", err)
 	}
 	f.running = nil
-	f.Unlock(f.game, true, true)
+	f.Unlock(f.game, Choice{true, true, true})
 	f.running = []string{"Harbour.exe"}
 	if err := f.Undo(f.game, false); err == nil {
 		t.Error("undo went on")
@@ -195,7 +208,7 @@ func TestLeavesARunningGameAlone(t *testing.T) {
 func TestChangesNothingWhenOneCopyIsBad(t *testing.T) {
 	f := newFixture(t)
 	os.WriteFile(f.copies[2], []byte("damaged"), 0o644)
-	if _, err := f.Unlock(f.game, true, true); err == nil {
+	if _, err := f.Unlock(f.game, Choice{true, true, true}); err == nil {
 		t.Fatal("no error")
 	}
 	if !bytes.Equal(readFile(t, f.copies[0]), readFile(t, realSave)) {
@@ -212,7 +225,7 @@ func TestPutsBackWhatItWroteWhenAWriteFails(t *testing.T) {
 		}
 		return replaceFile(path, data)
 	}
-	if _, err := f.Unlock(f.game, true, true); err == nil {
+	if _, err := f.Unlock(f.game, Choice{true, true, true}); err == nil {
 		t.Fatal("no error")
 	}
 	for _, c := range f.copies {
@@ -230,7 +243,7 @@ func TestAsksToStartTheGameOnce(t *testing.T) {
 	for _, c := range f.copies {
 		os.Remove(c)
 	}
-	if _, err := f.Unlock(f.game, true, true); !errors.Is(err, errNoSaves) {
+	if _, err := f.Unlock(f.game, Choice{true, true, true}); !errors.Is(err, errNoSaves) {
 		t.Errorf("got %v", err)
 	}
 }
@@ -239,7 +252,7 @@ func TestWaitingNewFileIsChangedToo(t *testing.T) {
 	f := newFixture(t)
 	extra := f.copies[0] + ".new"
 	os.WriteFile(extra, readFile(t, realSave), 0o644)
-	if _, err := f.Unlock(f.game, true, true); err != nil {
+	if _, err := f.Unlock(f.game, Choice{true, true, true}); err != nil {
 		t.Fatal(err)
 	}
 	if !f.seen(t, extra, boat) {
@@ -249,7 +262,7 @@ func TestWaitingNewFileIsChangedToo(t *testing.T) {
 
 func TestBackupIsCheckedBeforeUse(t *testing.T) {
 	f := newFixture(t)
-	rec, _ := f.Unlock(f.game, true, true)
+	rec, _ := f.Unlock(f.game, Choice{true, true, true})
 	os.WriteFile(filepath.Join(f.Backups, rec.ID, rec.Files[0].Copy), []byte("x"), 0o644)
 	unlocked := readFile(t, f.copies[0])
 	if err := f.Undo(f.game, false); err == nil {

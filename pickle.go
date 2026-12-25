@@ -41,6 +41,13 @@ type Node struct {
 	Args  *Node // KObject: what the class was called with
 	State *Node // KObject: its fields
 	made  int   // where the step after the one that made it starts
+	spans []span
+}
+
+// span is where the steps of a list item are, as valFrom, valTo and lone.
+type span struct {
+	from, to int
+	lone     bool
 }
 
 // Pair is one dict entry, with the places in the file of its parts.
@@ -178,6 +185,16 @@ func (p *Pickle) run() error {
 			dict.Pairs = append(dict.Pairs, Pair{items[i].n, items[i+1].n, items[i+1].at, to, lone})
 		}
 	}
+	addItems := func(l *Node, items []slot, end int) {
+		for i, s := range items {
+			to := end
+			if i+1 < len(items) {
+				to = items[i+1].at
+			}
+			l.Items = append(l.Items, s.n)
+			l.spans = append(l.spans, span{s.at, to, false})
+		}
+	}
 	object := func(cls, args slot) {
 		n := &Node{Kind: KObject, Class: cls.n.Class, Args: args.n}
 		// A set is stored as a call with the list of its members.
@@ -232,11 +249,9 @@ func (p *Pickle) run() error {
 			lo := u8()
 			num(strconv.Itoa(int(lo | u8()<<8)))
 		case 0x8a:
-			take(u8())
-			num("large")
+			num(large(take(u8())))
 		case 0x8b:
-			take(u32())
-			num("large")
+			num(large(take(u32())))
 		case 'G':
 			f := math.Float64frombits(binary.BigEndian.Uint64([]byte(take(8))))
 			num(strconv.FormatFloat(f, 'g', -1, 64))
@@ -281,15 +296,17 @@ func (p *Pickle) run() error {
 			push(&Node{Kind: KList}, at)
 		case 'l', 0x91:
 			items, from := popMark()
-			push(&Node{Kind: KList, Items: nodes(items)}, from)
+			n := &Node{Kind: KList}
+			addItems(n, items, at)
+			push(n, from)
 		case 'a':
 			v := pop()
 			l := top()
 			l.Items = append(l.Items, v.n)
+			l.spans = append(l.spans, span{v.at, at, true})
 		case 'e', 0x90:
 			items, _ := popMark()
-			l := top()
-			l.Items = append(l.Items, nodes(items)...)
+			addItems(top(), items, at)
 		case ')':
 			push(&Node{Kind: KTuple}, at)
 		case 0x85, 0x86, 0x87:
@@ -386,6 +403,19 @@ func (p *Pickle) run() error {
 			return errPickle
 		}
 	}
+}
+
+// large reads a number stored as bytes, if it is positive and fits.
+func large(b string) string {
+	b = strings.TrimRight(b, "\x00")
+	if len(b) > 8 {
+		return "large"
+	}
+	n := uint64(0)
+	for i := range len(b) {
+		n |= uint64(b[i]) << (8 * i)
+	}
+	return strconv.FormatUint(n, 10)
 }
 
 // Get returns the value stored under a text key, or nil.
@@ -500,6 +530,53 @@ func (p *Pickle) RemoveKeys(dict *Node, keys []Key) []Edit {
 				drop = 1
 			}
 			out = append(out, Edit{at: e.valFrom, put: []byte{'0'}}, Edit{at: e.valTo, drop: drop, put: []byte{'0'}})
+		}
+	}
+	return out
+}
+
+// SetField gives an object a field, in place of any older one of that name.
+func (p *Pickle) SetField(obj *Node, name string, v Value) Edit {
+	put := append(textStep(name), v.step(), 's')
+	return Edit{at: p.builds[obj], put: put}
+}
+
+func (v Value) step() byte {
+	switch v {
+	case Yes:
+		return 0x88
+	case No:
+		return 0x89
+	}
+	return 'N'
+}
+
+// AddItem puts a name in a list, or gives it the value v in a dict.
+func (p *Pickle) AddItem(box *Node, name string, v Value, dict bool) []Edit {
+	put := textStep(name)
+	if !dict {
+		return []Edit{{at: box.made, put: append(put, 'a')}}
+	}
+	for _, e := range box.Pairs {
+		if e.Key.Kind == KText && e.Key.Text == name {
+			// The old value is made and thrown away, and the new one used.
+			return []Edit{{at: e.valTo, put: []byte{'0', v.step()}}}
+		}
+	}
+	return []Edit{{at: box.made, put: append(put, v.step(), 's')}}
+}
+
+// RemoveItem takes a name out of a list.
+func (p *Pickle) RemoveItem(list *Node, name string) []Edit {
+	var out []Edit
+	for i, n := range list.Items {
+		if n.Kind == KText && n.Text == name {
+			s := list.spans[i]
+			drop := 0
+			if s.lone {
+				drop = 1
+			}
+			out = append(out, Edit{at: s.to, drop: drop, put: []byte{'0'}})
 		}
 	}
 	return out

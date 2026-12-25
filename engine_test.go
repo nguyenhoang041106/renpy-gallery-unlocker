@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -14,9 +16,13 @@ import (
 // what is locked. They need Linux, xvfb and Ubuntu's renpy package:
 //
 //	ENGINE=1 go test -run Engine .
+//
+// ENGINE834 can name a program that runs a newer Ren'Py with the folder of a
+// game, for instance one in another copy of Ubuntu.
 
 type engine struct {
 	t          *testing.T
+	newer      bool
 	game, home string
 }
 
@@ -24,6 +30,12 @@ type answer struct {
 	Buttons, Replays map[string]bool
 	Images           map[string][]bool
 	Coins            int
+
+	// The second game answers with these.
+	Shown, Album     []string
+	Trips            int
+	Vault, Supporter any
+	Version          string
 }
 
 func (e *engine) run(mode string) answer {
@@ -31,6 +43,9 @@ func (e *engine) run(mode string) answer {
 	out := filepath.Join(e.t.TempDir(), "out.json")
 	cmd := exec.Command("timeout", "60", "xvfb-run", "-a", "-s", "-screen 0 1024x768x24",
 		"/usr/bin/python3.12", "-s", "/usr/games/renpy", e.game, "run")
+	if e.newer {
+		cmd = exec.Command(os.Getenv("ENGINE834"), e.game)
+	}
 	cmd.Env = append(os.Environ(), "HOME="+e.home, "SDL_AUDIODRIVER=dummy", "PROBE_OUT="+out, "PROBE_MODE="+mode)
 	log, _ := cmd.CombinedOutput()
 	b, err := os.ReadFile(out)
@@ -62,15 +77,23 @@ func (a answer) open() (n int) {
 
 func newEngine(t *testing.T, files map[string]string) (*engine, *Tool, *Game) {
 	t.Helper()
-	if os.Getenv("ENGINE") == "" {
-		t.Skip("set ENGINE=1 to run it")
-	}
-	t.Parallel()
 	for _, n := range harbourImages {
 		files["game/images/"+n+".png"] = string(readFile(t, "testgame/game/images/"+n+".png"))
 	}
-	files["game/zz_probe.rpy"] = string(readFile(t, "tools/probe.rpy"))
-	e := &engine{t: t, game: write(t, files), home: t.TempDir()}
+	return startEngine(t, files, "tools/probe.rpy", false)
+}
+
+func startEngine(t *testing.T, files map[string]string, probe string, newer bool) (*engine, *Tool, *Game) {
+	t.Helper()
+	if os.Getenv("ENGINE") == "" {
+		t.Skip("set ENGINE=1 to run it")
+	}
+	if newer && os.Getenv("ENGINE834") == "" {
+		t.Skip("set ENGINE834 to run it")
+	}
+	t.Parallel()
+	files["game/zz_probe.rpy"] = string(readFile(t, probe))
+	e := &engine{t: t, newer: newer, game: write(t, files), home: t.TempDir()}
 	tool := &Tool{
 		Places:  Places{GOOS: "linux", Env: func(k string) string { return map[string]string{"HOME": e.home}[k] }},
 		Backups: filepath.Join(t.TempDir(), "backups"),
@@ -81,13 +104,21 @@ func newEngine(t *testing.T, files map[string]string) (*engine, *Tool, *Game) {
 
 const everything = 5 + 2 // pictures and scenes in the made-up game
 
-func TestEngineUnlockOpensAndUndoLocks(t *testing.T) {
-	e, tool, g := newEngine(t, harbour(t))
+func TestEngineUnlockOpensAndUndoLocks(t *testing.T) { unlocksAndUndoes(t, false) }
+
+func TestEngine834UnlockOpensAndUndoLocks(t *testing.T) { unlocksAndUndoes(t, true) }
+
+func unlocksAndUndoes(t *testing.T, newer bool) {
+	files := harbour(t)
+	for _, n := range harbourImages {
+		files["game/images/"+n+".png"] = string(readFile(t, "testgame/game/images/"+n+".png"))
+	}
+	e, tool, g := startEngine(t, files, "tools/probe.rpy", newer)
 	before := e.run("play")
 	if before.open() != 1 || before.Coins != 7 {
 		t.Fatalf("before: %+v", before)
 	}
-	r, err := tool.Unlock(g, true, true)
+	r, err := tool.Unlock(g, Choice{true, true, true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +143,7 @@ func TestEnginePackedGameKeepsLaterProgress(t *testing.T) {
 	}
 	e, tool, g := newEngine(t, map[string]string{"game/archive.rpa": pack("RPA-3.0", packed)})
 	e.run("play")
-	if _, err := tool.Unlock(g, true, true); err != nil {
+	if _, err := tool.Unlock(g, Choice{true, true, true}); err != nil {
 		t.Fatal(err)
 	}
 	if a := e.run("play-boat"); a.open() != everything || a.Coins != 9 {
@@ -133,7 +164,7 @@ func TestEnginePackedGameKeepsLaterProgress(t *testing.T) {
 func TestEngineIgnoresAWrongSignature(t *testing.T) {
 	e, tool, g := newEngine(t, harbour(t))
 	e.run("play")
-	if _, err := tool.Unlock(g, true, true); err != nil {
+	if _, err := tool.Unlock(g, Choice{true, true, true}); err != nil {
 		t.Fatal(err)
 	}
 	copies, _, err := tool.load(g)
@@ -148,5 +179,39 @@ func TestEngineIgnoresAWrongSignature(t *testing.T) {
 	}
 	if a := e.run(""); a.open() != 0 || a.Coins != 0 {
 		t.Fatalf("the engine used it: %+v", a)
+	}
+}
+
+func TestEngineOpensTheGamesOwnMarks(t *testing.T) { opensOwnMarks(t, "8.1.3") }
+
+func TestEngine834OpensTheGamesOwnMarks(t *testing.T) { opensOwnMarks(t, "8.3.4") }
+
+func opensOwnMarks(t *testing.T, version string) {
+	files := map[string]string{}
+	for _, n := range []string{"options.rpyc", "script.rpyc"} {
+		files["game/"+n] = string(readFile(t, "testdata/own-"+version+"/"+n))
+	}
+	e, tool, g := startEngine(t, files, "tools/probe_own.rpy", version == "8.3.4")
+	before := e.run("play")
+	if !strings.HasPrefix(before.Version, version) || len(before.Album) != 0 || before.Replays["station"] || before.Trips != 3 {
+		t.Fatalf("before: %+v", before)
+	}
+	if _, err := tool.Unlock(g, Choice{Locks: true}); err != nil {
+		t.Fatal(err)
+	}
+	a := e.run("")
+	for _, line := range []string{"The station", "The tunnel", "tunnel", "bridge", "North", "South", "River"} {
+		if !slices.Contains(a.Shown, line) {
+			t.Errorf("%q is not in the album: %q", line, a.Shown)
+		}
+	}
+	if !a.Replays["station"] || !a.Replays["tunnel"] || a.Trips != 3 || a.Vault != before.Vault || a.Supporter != before.Supporter {
+		t.Errorf("after the unlock: %+v", a)
+	}
+	if err := tool.Undo(g, false); err != nil {
+		t.Fatal(err)
+	}
+	if a := e.run(""); !reflect.DeepEqual(a, before) {
+		t.Errorf("after undo: %+v, want %+v", a, before)
 	}
 }

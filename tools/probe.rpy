@@ -1,5 +1,13 @@
 # Added to a copy of the test game by the engine tests, never to a real game.
 # It asks the running engine what is locked and writes the answer to a file.
+# Ubuntu runs Ren'Py 8.3.4 with a Python that is too new for it.
+python early:
+    import ast
+    if not hasattr(ast, "Num"):
+        ast.Num = lambda n: ast.Constant(n)
+        ast.Str = lambda s: ast.Constant(s)
+        ast.NameConstant = lambda value: ast.Constant(value)
+
 init 1950 python:
     import os, json
 

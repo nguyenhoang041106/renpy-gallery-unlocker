@@ -24,6 +24,7 @@ type View struct {
 	Path, Name                   string
 	Pictures, Scenes             int
 	LockedPictures, LockedScenes int
+	Locks, LockedLocks           int // marks of the game's own
 	Names                        []string
 	Notes                        []string
 	Files                        []string
@@ -43,8 +44,8 @@ const policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect
 	"img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 type request struct {
-	Path                   string
-	Pictures, Scenes, Full bool
+	Path                          string
+	Pictures, Scenes, Locks, Full bool
 }
 
 // NewServer serves the page and does its work. host is the only address it
@@ -73,7 +74,7 @@ func NewServer(host string, tool *Tool, find func() []string) *server {
 	})
 	mux.HandleFunc("POST /api/open", s.game(func(g *Game, _ request) (string, error) { return "", nil }))
 	mux.HandleFunc("POST /api/unlock", s.game(func(g *Game, r request) (string, error) {
-		rec, err := tool.Unlock(g, r.Pictures, r.Scenes)
+		rec, err := tool.Unlock(g, Choice{r.Pictures, r.Scenes, r.Locks})
 		if err != nil {
 			return "", err
 		}
@@ -85,12 +86,19 @@ func NewServer(host string, tool *Tool, find func() []string) *server {
 		}
 		var parts []string
 		if pictures > 0 {
-			parts = append(parts, count(pictures, "picture"))
+			parts = append(parts, count(pictures, "picture", "pictures"))
 		}
 		if n := len(rec.Added) - pictures; n > 0 {
-			parts = append(parts, count(n, "scene"))
+			parts = append(parts, count(n, "scene", "scenes"))
 		}
-		return "Unlocked " + strings.Join(parts, " and ") + ". You can start the game now.", nil
+		if n := len(rec.Locks); n > 0 {
+			parts = append(parts, count(n, "mark of the game's own", "marks of the game's own"))
+		}
+		list := strings.Join(parts, " and ")
+		if len(parts) == 3 {
+			list = parts[0] + ", " + parts[1] + " and " + parts[2]
+		}
+		return "Unlocked " + list + ". You can start the game now.", nil
 	}))
 	mux.HandleFunc("POST /api/undo", s.game(func(g *Game, r request) (string, error) {
 		if err := tool.Undo(g, r.Full); err != nil {
@@ -118,11 +126,11 @@ func NewServer(host string, tool *Tool, find func() []string) *server {
 
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }
 
-func count(n int, word string) string {
+func count(n int, one, more string) string {
 	if n == 1 {
-		return "1 " + word
+		return "1 " + one
 	}
-	return fmt.Sprintf("%d %ss", n, word)
+	return fmt.Sprintf("%d %s", n, more)
 }
 
 // sentence makes an error ready to show: a capital first and a full stop.
@@ -190,6 +198,14 @@ func (s *server) view(g *Game) *View {
 		v.Notes = append(v.Notes, "This game works out the names of its scenes while it runs, so every part of the story is counted. "+
 			"The story may then treat you as someone who has played it before. Undo takes that back.")
 	}
+	v.Locks = len(g.Locks)
+	for _, l := range g.Locks {
+		v.Names = append(v.Names, l.String())
+	}
+	if v.Locks > 0 {
+		v.Notes = append(v.Notes, "The game's own marks are notes such as \"has seen the beach\" that it keeps for its gallery. "+
+			"The story may look at them too, and may then change a little. Undo takes that back.")
+	}
 	v.Notes = append(v.Notes, g.Notes...)
 	st, err := s.tool.Status(g)
 	if err != nil {
@@ -198,8 +214,13 @@ func (s *server) view(g *Game) *View {
 	}
 	v.LockedPictures, v.LockedScenes, v.Files = st.LockedPictures, st.LockedScenes, st.Files
 	v.CanUndo, v.PlayedSince = st.CanUndo, st.PlayedSince
-	if v.Pictures+v.Scenes == 0 {
-		v.Problem = "No gallery or scene list of the usual Ren'Py kind was found. The game may have none, or draw its own, which this version does not open yet."
+	v.LockedLocks = st.LockedLocks
+	if st.NoPlace > 0 {
+		v.Notes = append(v.Notes, fmt.Sprintf("%s cannot be opened yet: the game has not made the list they belong in. Play it for a moment, close it and look again.",
+			count(st.NoPlace, "mark", "marks")))
+	}
+	if v.Pictures+v.Scenes+v.Locks == 0 {
+		v.Problem = "No gallery or scene list that this tool can open was found. The game may have none, or lock it in a way this tool does not know."
 	}
 	return v
 }

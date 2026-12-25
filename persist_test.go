@@ -51,7 +51,7 @@ func TestReadsARealSaveFile(t *testing.T) {
 
 func TestSignsAgainWithTheKeysOfThisPC(t *testing.T) {
 	p := openReal(t)
-	out, err := p.With([]Key{{"cg boat", true}, {"beach", false}})
+	out, err := p.With([]Key{{"cg boat", true}, {"beach", false}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestSignsAgainWithTheKeysOfThisPC(t *testing.T) {
 	if !q.signed || !q.Has(Key{"cg boat", true}) || !q.Has(Key{"beach", false}) || !q.Has(Key{"cg sunrise", true}) {
 		t.Error("the new file is wrong")
 	}
-	back, err := q.Without([]Key{{"cg boat", true}, {"beach", false}})
+	back, err := q.Without([]Key{{"cg boat", true}, {"beach", false}}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestLeavesUnsignedFilesUnsigned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := p.With([]Key{{"beach", false}})
+	out, err := p.With([]Key{{"beach", false}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestAddsAMissingList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := p.With([]Key{{"cg boat", true}, {"beach", false}})
+	out, err := p.With([]Key{{"cg boat", true}, {"beach", false}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

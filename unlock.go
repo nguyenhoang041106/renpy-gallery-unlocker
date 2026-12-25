@@ -29,14 +29,21 @@ type Record struct {
 	Name    string
 	Time    time.Time
 	Added   []Key
+	Locks   []Lock  `json:",omitempty"` // marks of the game's own
+	Old     []Value `json:",omitempty"` // what each of them was before
 	Files   []FileRecord
 	Undone  bool
 }
 
 type FileRecord struct{ Path, Copy, Before, After string }
 
+// Choice is what to unlock.
+type Choice struct{ Pictures, Scenes, Locks bool }
+
 type Status struct {
 	LockedPictures, LockedScenes int
+	LockedLocks                  int
+	NoPlace                      int // locks whose list is not in the file yet
 	CanUndo                      bool
 	PlayedSince                  bool // the files changed after the unlock
 	Files                        []string
@@ -108,12 +115,37 @@ func locked(copies []copyFile, tuple bool, names []string) []Key {
 	return keys
 }
 
+// closed returns the locks that are closed in any copy, with the value that
+// the newest copy has, and how many have no place in the file yet.
+func closed(copies []copyFile, locks []Lock) (shut []Lock, old []Value, noPlace int) {
+	values := make([][]Value, len(copies))
+	for i, c := range copies {
+		values[i] = c.content.Values(locks)
+	}
+	for i, l := range locks {
+		any, place := false, true
+		for _, v := range values {
+			any = any || l.Closed(v[i])
+			place = place && v[i] != NoPlace
+		}
+		if !place {
+			noPlace++
+		} else if any {
+			shut = append(shut, l)
+			old = append(old, values[len(copies)-1][i])
+		}
+	}
+	return shut, old, noPlace
+}
+
 func (t *Tool) Status(g *Game) (*Status, error) {
 	copies, _, err := t.load(g)
 	if err != nil {
 		return nil, err
 	}
 	st := &Status{LockedPictures: len(locked(copies, true, g.Pictures)), LockedScenes: len(locked(copies, false, g.Scenes))}
+	shut, _, noPlace := closed(copies, g.Locks)
+	st.LockedLocks, st.NoPlace = len(shut), noPlace
 	records, err := t.active(g)
 	if err != nil {
 		return nil, err
@@ -189,8 +221,9 @@ func (t *Tool) checkClosed(g *Game) error {
 	return nil
 }
 
-// Unlock marks the pictures or scenes of the game as seen.
-func (t *Tool) Unlock(g *Game, pictures, scenes bool) (*Record, error) {
+// Unlock marks the pictures or scenes of the game as seen, and opens the
+// locks it made itself.
+func (t *Tool) Unlock(g *Game, what Choice) (*Record, error) {
 	if err := t.checkClosed(g); err != nil {
 		return nil, err
 	}
@@ -199,22 +232,27 @@ func (t *Tool) Unlock(g *Game, pictures, scenes bool) (*Record, error) {
 		return nil, err
 	}
 	var add []Key
-	if pictures {
+	if what.Pictures {
 		add = append(add, locked(copies, true, g.Pictures)...)
 	}
-	if scenes {
+	if what.Scenes {
 		add = append(add, locked(copies, false, g.Scenes)...)
 	}
-	if len(add) == 0 {
+	var shut []Lock
+	var old []Value
+	if what.Locks {
+		shut, old, _ = closed(copies, g.Locks)
+	}
+	if len(add)+len(shut) == 0 {
 		return nil, errAllOpen
 	}
 	next := make([][]byte, len(copies))
 	for i, c := range copies {
-		if next[i], err = c.content.With(add); err != nil {
+		if next[i], err = c.content.With(add, shut); err != nil {
 			return nil, err
 		}
 	}
-	r := &Record{Folder: g.Folder, SaveDir: g.SaveDir, Name: g.Name, Time: time.Now().Round(time.Second), Added: add}
+	r := &Record{Folder: g.Folder, SaveDir: g.SaveDir, Name: g.Name, Time: time.Now().Round(time.Second), Added: add, Locks: shut, Old: old}
 	if r.ID, err = t.newBackup(); err != nil {
 		return nil, err
 	}
@@ -339,7 +377,7 @@ func (t *Tool) Undo(g *Game, full bool) error {
 			if err != nil {
 				return err
 			}
-			if data, err = p.Without(r.Added); err != nil {
+			if data, err = p.Without(r.Added, r.Locks, r.Old); err != nil {
 				return err
 			}
 		}
