@@ -29,7 +29,7 @@ init 1950 python:
                 "replays": {l: r.get_sensitive() for l, r in (
                     ("station", Replay("station", locked=not persistent.saw_station)),
                     ("tunnel", Replay("tunnel", locked=not persistent.saw_tunnel)))},
-                "trips": persistent.trips, "vault": persistent.vault, "supporter": persistent.supporter,
+                "trips": persistent.trips, "vault": persistent.vault, "supporter": persistent.supporter, "extra": persistent.extra_page,
                 "album": list(persistent.album), "version": renpy.version_only,
             }, f)
         renpy.save_persistent()

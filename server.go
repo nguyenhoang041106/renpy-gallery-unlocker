@@ -189,7 +189,7 @@ func (s *server) game(do func(*Game, request) (string, error)) http.HandlerFunc 
 }
 
 func (s *server) view(g *Game) *View {
-	v := &View{Path: g.Folder, Name: g.Name, Pictures: len(g.Pictures), Scenes: len(g.Scenes), Notes: []string{},
+	v := &View{Path: g.Folder, Name: g.Name, Pictures: len(g.Pictures), Scenes: len(g.Scenes), Locks: len(g.Locks), Notes: []string{},
 		Files: []string{}, Names: append(append([]string{}, g.Pictures...), g.Scenes...)}
 	if g.AllPictures {
 		v.Notes = append(v.Notes, "This game works out the names of its gallery pictures while it runs, so every picture in the game is counted.")
@@ -198,11 +198,10 @@ func (s *server) view(g *Game) *View {
 		v.Notes = append(v.Notes, "This game works out the names of its scenes while it runs, so every part of the story is counted. "+
 			"The story may then treat you as someone who has played it before. Undo takes that back.")
 	}
-	v.Locks = len(g.Locks)
 	for _, l := range g.Locks {
 		v.Names = append(v.Names, l.String())
 	}
-	if v.Locks > 0 {
+	if len(g.Locks) > 0 {
 		v.Notes = append(v.Notes, "The game's own marks are notes such as \"has seen the beach\" that it keeps for its gallery. "+
 			"The story may look at them too, and may then change a little. Undo takes that back.")
 	}
@@ -214,12 +213,12 @@ func (s *server) view(g *Game) *View {
 	}
 	v.LockedPictures, v.LockedScenes, v.Files = st.LockedPictures, st.LockedScenes, st.Files
 	v.CanUndo, v.PlayedSince = st.CanUndo, st.PlayedSince
-	v.LockedLocks = st.LockedLocks
+	v.Locks, v.LockedLocks = len(g.Locks)-st.NoPlace, st.LockedLocks
 	if st.NoPlace > 0 {
 		v.Notes = append(v.Notes, fmt.Sprintf("%s cannot be opened yet: the game has not made the list they belong in. Play it for a moment, close it and look again.",
 			count(st.NoPlace, "mark", "marks")))
 	}
-	if v.Pictures+v.Scenes+v.Locks == 0 {
+	if v.Pictures+v.Scenes+len(g.Locks) == 0 {
 		v.Problem = "No gallery or scene list that this tool can open was found. The game may have none, or lock it in a way this tool does not know."
 	}
 	return v

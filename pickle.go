@@ -407,8 +407,9 @@ func (p *Pickle) run() error {
 
 // large reads a number stored as bytes, if it is positive and fits.
 func large(b string) string {
+	negative := b != "" && b[len(b)-1] > 127
 	b = strings.TrimRight(b, "\x00")
-	if len(b) > 8 {
+	if negative || len(b) > 8 {
 		return "large"
 	}
 	n := uint64(0)
@@ -464,8 +465,6 @@ func (n *Node) Keys() map[Key]bool {
 	return out
 }
 
-func (n *Node) HasKey(k Key) bool { return n.Keys()[k] }
-
 // An Edit puts bytes in, and leaves some out, at one place of the file.
 type Edit struct {
 	at, drop int
@@ -518,13 +517,16 @@ func (p *Pickle) AddField(obj *Node, name string, keys []Key) []Edit {
 // stay, because later parts of the file may use the same texts again; the
 // results are thrown away.
 func (p *Pickle) RemoveKeys(dict *Node, keys []Key) []Edit {
-	gone := map[Key]bool{}
+	gone, numbers := map[Key]bool{}, map[string]bool{}
 	for _, k := range keys {
 		gone[k] = true
+		if !k.Tuple {
+			numbers[strconv.FormatUint(seenNumber(k.Name), 10)] = true
+		}
 	}
 	var out []Edit
 	for _, e := range dict.Pairs {
-		if k, ok := e.Key.key(); ok && gone[k] {
+		if k, ok := e.Key.key(); ok && gone[k] || e.Key.Kind == KNumber && numbers[e.Key.Text] {
 			drop := 0
 			if e.lone {
 				drop = 1

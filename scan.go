@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -317,10 +318,13 @@ func (g *Game) readSource(text string) {
 	g.own.units = append(g.own.units, units(sourceMarks(text))...)
 }
 
-var worthReading = regexp.MustCompile(`unlock|Replay|seen_|Gallery|condition|image|config`)
+// hasAny is a quick look before a slower one.
+func hasAny(code string, words ...string) bool {
+	return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(code, w) })
+}
 
 func (g *Game) readCode(code string) {
-	if !worthReading.MatchString(code) {
+	if !hasAny(code, "unlock", "Replay", "seen_", "Gallery", "condition", "image", "config") {
 		return
 	}
 	f := &g.found

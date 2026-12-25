@@ -28,7 +28,7 @@ func checkTrain(t *testing.T, g *Game) {
 		t.Errorf("scenes %q", g.Scenes)
 	}
 	notes := strings.Join(g.Notes, "\n")
-	for _, name := range []string{"supporter", "vault", "trips"} {
+	for _, name := range []string{"supporter", "vault", "trips", "extra_page"} {
 		if !strings.Contains(notes, name) {
 			t.Errorf("no word about %s in %q", name, notes)
 		}
@@ -80,7 +80,11 @@ func TestOwnLocks(t *testing.T) {
 		{"age check", "label a:\n    $ persistent.adult = True\nscreen gallery():\n    if persistent.adult:\n        text 'x'", ""},
 		{"behind a code", "label a:\n    $ c = renpy.input('Code')\n    if c in ('x', 'y'):\n        $ persistent.a = True\nscreen gallery():\n    if persistent.a:\n        text 'x'", ""},
 		{"behind a code, further on", "label b:\n    $ c = renpy.input('Code')\n    if c == secret:\n        jump a\n" + seen + "screen gallery():\n    if persistent.a:\n        text 'x'", ""},
+		{"behind a code, by a button", "label b:\n    $ c = renpy.input('Code')\n    if c == secret:\n        $ renpy.jump('a')\n" + seen + "screen gallery():\n    if persistent.a:\n        text 'x'", ""},
 		{"Ren'Py's own", "label a:\n    $ persistent._x = True\nscreen gallery():\n    if persistent._x:\n        text 'x'", ""},
+		// The story opens it as well, so this is no way around the code.
+		{"code as a shortcut", "label b:\n    $ c = renpy.input('Code')\n    if c == 'x':\n        $ persistent.a = True\nlabel a:\n    $ persistent.a = True\nscreen gallery():\n    if persistent.a:\n        text 'x'", "a"},
+		{"off, with a remark", "default persistent.a = True # closed\n\n# more\nlabel a:\n    $ persistent.a = False\nscreen gallery():\n    if not persistent.a:\n        text 'x'", "a off"},
 		// A name that the player types is no code.
 		{"after a name", "label a:\n    $ c = renpy.input('Name')\n    if c == '':\n        $ c = 'Sam'\n    $ persistent.a = True\nscreen gallery():\n    if persistent.a:\n        text 'x'", "a"},
 	} {
@@ -152,6 +156,14 @@ func TestSeesScenesThatNewerVersionsStoreAsNumbers(t *testing.T) {
 	}
 	if left := p.Missing([]Key{{"start", false}, beach}); !reflect.DeepEqual(left, []Key{beach}) {
 		t.Errorf("missing %v", left)
+	}
+	// The game adds the number when the scene is played after an unlock.
+	data, err := p.Without([]Key{{"start", false}}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ = ParsePersistent(data, &Keys{}); p.Has(Key{"start", false}) {
+		t.Error("still seen after undo")
 	}
 }
 
@@ -236,6 +248,9 @@ func TestSaysWhenTheGameMustRunFirst(t *testing.T) {
 	st, err := f.Status(f.game)
 	if err != nil || st.LockedLocks != 1 || st.NoPlace != 1 {
 		t.Fatalf("%+v %v", st, err)
+	}
+	if v := NewServer(testHost, f.Tool, nil).view(f.game); v.Locks != 1 || !strings.Contains(strings.Join(v.Notes, " "), "1 mark cannot be opened yet") {
+		t.Errorf("%+v", v)
 	}
 	if rec, err := f.Unlock(f.game, Choice{Locks: true}); err != nil || len(rec.Locks) != 1 {
 		t.Fatalf("%+v %v", rec, err)

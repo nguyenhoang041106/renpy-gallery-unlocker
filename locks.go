@@ -85,7 +85,11 @@ func units(marks []mark) []*unit {
 var (
 	blockLine = regexp.MustCompile(`^(?:init[ \t]+(?:[-\d]+[ \t]+)?)?(label|screen|default|define|init|python|image|transform|style)\b[ \t]*([\w.]*)`)
 	jumpLine  = regexp.MustCompile(`^[ \t]*(?:jump|call)[ \t]+(\w+)`)
-	useful    = regexp.MustCompile(`(?i)persistent|input|replay|seen_|make_button|==|!=|\bin\b`)
+	// Code of a compiled script that matters here. The words of notMine are in
+	// it too, or a check for something paid would be missed.
+	useful = regexp.MustCompile(`(?i)persistent|input|replay|seen_|make_button|==|!=|\bin\b|jump|call|` +
+		`patr(eon|on)|support|premium|paid|pay|purchas|bought|buy|licen[sc]|dlc|passw|passc|code|serial|activat|subscri|` +
+		`donat|donor|vip|demo|trial|steam|cheat|adult|nsfw|sfw|age|censor|consent|explicit`)
 )
 
 // sourceMarks reads the blocks of a .rpy file.
@@ -380,6 +384,17 @@ func (o *ownLocks) find() {
 			}
 		}, func(string, []token) {})
 	}
+	for _, u := range o.units {
+		if code := u.code.String(); hasAny(code, "ump(", "all(") {
+			readCode(code, func(c call) {
+				if (c.name == "jump" || c.name == "Jump" || c.name == "call" || c.name == "Call") && len(c.args) > 0 {
+					if s, ok := plainText(c.args[0].code); ok {
+						u.jumps = append(u.jumps, s)
+					}
+				}
+			}, func(string, []token) {})
+		}
+	}
 
 	// A block that is only reached from guarded blocks is guarded too.
 	guarded := map[*unit]bool{}
@@ -417,23 +432,30 @@ func (o *ownLocks) find() {
 		code := u.code.String()
 		if u.kind == "default" {
 			if f, ok := strings.CutPrefix(strings.TrimPrefix(u.name, "store."), "persistent."); ok {
-				for _, v := range []string{"True", "False"} {
-					if strings.TrimSpace(code[strings.LastIndexByte(strings.TrimSpace(code), '=')+1:]) == v {
-						o.use(f).normal = v
+				var last []token
+				for _, t := range tokens(code) {
+					if t.text != "\n" {
+						last = append(last, t)
 					}
+				}
+				if n := len(last); n > 1 && last[n-2].text == "=" {
+					o.use(f).normal = value(last[n-1:])
 				}
 			}
 			continue
 		}
-		if !strings.Contains(code, "persistent") && !strings.Contains(code, "condition") && !strings.Contains(code, "Replay") {
+		if !hasAny(code, "persistent", "condition", "Replay") {
 			continue
 		}
 		gallery := o.isGallery(u)
 		r := reading{
 			set: func(f string, v []token) {
-				if !gallery {
+				switch {
+				case gallery:
+				case guarded[u]:
+					o.use(f).guarded = true
+				default:
 					o.use(f).values[value(v)] = true
-					o.use(f).guarded = o.use(f).guarded || guarded[u]
 				}
 			},
 			add: func(f string, names []string, known bool) {
@@ -500,7 +522,7 @@ func (o *ownLocks) locks() (out []Lock, notes []string) {
 		u := o.use(f)
 		switch {
 		case u.setting:
-		case leaveAlone(f) || u.guarded && len(u.items) == 0:
+		case leaveAlone(f):
 			alone = append(alone, f)
 		case len(u.items) > 0:
 			for n := range u.items {
@@ -518,6 +540,8 @@ func (o *ownLocks) locks() (out []Lock, notes []string) {
 			out = append(out, Lock{Field: f})
 		case u.values["False"] && u.normal == "True":
 			out = append(out, Lock{Field: f, Off: true})
+		case u.guarded:
+			alone = append(alone, f)
 		case o.asked[f]:
 			unknown = append(unknown, f)
 		}

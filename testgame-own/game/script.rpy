@@ -10,6 +10,8 @@ default persistent.big_text = False
 default persistent.supporter = False
 default persistent.vault = False
 default persistent.trips = 0
+default persistent.extra_page = False
+define dlc_installed = False
 
 label start:
     $ persistent.trips += 1
@@ -47,6 +49,11 @@ label guard:
         $ persistent.vault = True
     return
 
+label extra:
+    if dlc_installed:
+        $ persistent.extra_page = True
+    return
+
 screen album():
     tag menu
     vbox:
@@ -69,6 +76,8 @@ screen album():
             text "Thank you"
         if persistent.vault:
             text "The vault"
+        if persistent.extra_page:
+            text "The extra page"
         if persistent.trips >= 10:
             text "Ten trips"
         textbutton "Station again" action Replay("station", locked=not persistent.saw_station)

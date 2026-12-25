@@ -33,6 +33,11 @@ def engine(mode=""):
 for f in (root / "testdata/compiled").glob("*.rpyc"):
     shutil.copy(f, game / "game")
 shutil.copytree(root / "testgame/game/images", game / "game/images")
+# The second game keeps its own marks. Its progress file is in the game folder.
+train = top / "home" / "Games" / "NightTrain-1.0-pc"
+(train / "game").mkdir(parents=True)
+for f in (root / "testdata/own-8.1.3").glob("*.rpyc"):
+    shutil.copy(f, train / "game")
 ok("one picture open at first", engine("play") == (1, 7))
 
 subprocess.run(["go", "build", "-o", top / "app", "."], cwd=root, check=True)
@@ -85,7 +90,21 @@ try:
     ok("sees later progress", shown("undo-hint") and shown("full") and not js("return document.getElementById('full').disabled")); shot("4-played-since")
     click("#undo"); ok("undone", "Undone" in text("done"), text("error"))
     ok("locked again in the game, progress kept", engine() == (1, 9))
+    ok("no card for marks", not shown("lock-card"))
     click("#names summary"); ok("names shown", "cg boat" in text("names"))
+    click("#back"); click("#games button", "NightTrain")
+    ok("asks to start the game once", "Start it once" in text("problem") and "8 marks" in text("lock-count"), text("problem") + text("lock-count"))
+    keys = (home / ".renpy/tokens/security_keys.txt").read_bytes()
+    (home / ".renpy/tokens/security_keys.txt").write_bytes(keys + (root / "testdata/own-8.1.3/tokens/security_keys.txt").read_bytes())
+    saves = home / ".renpy/nighttrain-test-1700000001"; saves.mkdir()
+    shutil.copy(root / "testdata/own-8.1.3/persistent", saves)
+    click("#back"); click("#games button", "NightTrain")
+    ok("counts marks", "8 marks, 8 locked" in text("lock-count"), text("lock-count")); shot("6-marks")
+    click("#scenes"); click("#unlock")
+    ok("only marks opened", "Unlocked 8 marks" in text("done") and "2 locked" in text("scene-count"), text("done") + text("error"))
+    click("#undo"); ok("marks locked again", "8 locked" in text("lock-count"), text("lock-count"))
+    (home / ".renpy/tokens/security_keys.txt").write_bytes(keys)
+    click("#back"); click("#games button", "HarbourDay")
     # The program is open: nothing may change.
     fake = game / "HarbourDay"; shutil.copy("/usr/bin/sleep", fake); p = subprocess.Popen([fake, "60"])
     click("#unlock"); ok("asks to close the game", "HarbourDay" in text("error") and "Close it first" in text("error"), text("error")); shot("5-open")

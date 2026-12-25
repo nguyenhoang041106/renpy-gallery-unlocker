@@ -32,10 +32,11 @@ type answer struct {
 	Coins            int
 
 	// The second game answers with these.
-	Shown, Album     []string
-	Trips            int
-	Vault, Supporter any
-	Version          string
+	Shown, Album []string
+	Trips        int
+	Vault, Extra any
+	Supporter    any
+	Version      string
 }
 
 func (e *engine) run(mode string) answer {
@@ -205,7 +206,7 @@ func opensOwnMarks(t *testing.T, version string) {
 			t.Errorf("%q is not in the album: %q", line, a.Shown)
 		}
 	}
-	if !a.Replays["station"] || !a.Replays["tunnel"] || a.Trips != 3 || a.Vault != before.Vault || a.Supporter != before.Supporter {
+	if !a.Replays["station"] || !a.Replays["tunnel"] || a.Trips != 3 || a.Vault != before.Vault || a.Extra != before.Extra || a.Supporter != before.Supporter {
 		t.Errorf("after the unlock: %+v", a)
 	}
 	if err := tool.Undo(g, false); err != nil {

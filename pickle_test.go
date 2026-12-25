@@ -69,7 +69,7 @@ func TestAddsKeysWithoutTouchingTheRest(t *testing.T) {
 	}
 	a := parse(t, string(out)).Root.Get("a")
 	for _, k := range []Key{{"x", false}, {"y", false}, {"z", false}, {"cg sun", true}, {"a b c d", true}, {"one", true}} {
-		if !a.HasKey(k) {
+		if !a.Keys()[k] {
 			t.Errorf("%v is missing", k)
 		}
 	}
@@ -86,7 +86,7 @@ func TestRemovingKeysKeepsSharedValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := parse(t, string(out))
-	if q.Root.Get("a").HasKey(Key{"y", false}) || !q.Root.Get("a").HasKey(Key{"x", false}) {
+	if q.Root.Get("a").Keys()[Key{"y", false}] || !q.Root.Get("a").Keys()[Key{"x", false}] {
 		t.Error("wrong entry removed")
 	}
 	if q.Root.Get("b").Text != "y" {
@@ -152,4 +152,46 @@ func pyRaw(t *testing.T, script, in string) string {
 		t.Fatal(err)
 	}
 	return string(out)
+}
+
+func TestReadsLongNumbers(t *testing.T) {
+	for in, want := range map[string]string{"\x01\x05": "5", "\x02\xff\x00": "255", "\x01\xff": "large", "\x00": "0", "\x09\xff\xff\xff\xff\xff\xff\xff\xff\x00": "18446744073709551615", "\x09\x01\x01\x01\x01\x01\x01\x01\x01\x01": "large"} {
+		p, err := ParsePickle([]byte("\x80\x02\x8a" + in + "."))
+		if err != nil || p.Root.Text != want {
+			t.Errorf("%q: %v %+v, want %s", in, err, p, want)
+		}
+	}
+}
+
+// Damaged files must give an error and nothing else.
+func FuzzReaders(f *testing.F) {
+	for _, name := range []string{"testdata/own-8.3.4/persistent", "testdata/own-8.1.3/persistent"} {
+		b, _ := os.ReadFile(name)
+		if plain, _, err := unpack(b, maxPersistent); err == nil {
+			f.Add(plain)
+		}
+	}
+	for _, name := range []string{"testgame-own/game/script.rpy", "testgame/game/gallery.rpy"} {
+		b, _ := os.ReadFile(name)
+		f.Add(b)
+	}
+	locks := []Lock{{Field: "saw_station"}, {Field: "album", Item: "tunnel"}, {Field: "postcards", Item: "north"}, {Field: "stamps", Item: "river"}}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if p, err := ParsePersistent(zipped(data), &Keys{}); err == nil {
+			next, err := p.With([]Key{beach, boat}, locks)
+			if err != nil {
+				return
+			}
+			q, err := ParsePersistent(next, &Keys{})
+			if err != nil || !q.Has(beach) || !q.Has(boat) {
+				t.Fatalf("not unlocked: %v", err)
+			}
+			q.Without([]Key{beach, boat}, locks, p.Values(locks))
+		}
+		g := &Game{images: map[string]bool{}, labels: map[string]bool{}}
+		g.found.images, g.found.maybe, g.found.labels = map[string]bool{}, map[string]bool{}, map[string]bool{}
+		g.readCompiled(zipped(data))
+		g.readSource(string(data))
+		g.finish()
+	})
 }

@@ -1,0 +1,26 @@
+name: check
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./...
+      - run: python tools/pack.py RenPyGalleryUnlocker.zip
+      # The finished program, on the two made-up games.
+      - if: runner.os == 'Linux'
+        run: go build -o dist/unlocker . && python tools/try_program.py dist/unlocker
+      - if: runner.os == 'Windows'
+        run: python tools/try_program.py dist/RenPyGalleryUnlocker.exe --window
