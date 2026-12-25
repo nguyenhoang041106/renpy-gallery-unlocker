@@ -44,3 +44,4 @@ form { display: flex; gap: 8px; flex-wrap: wrap; }
 #buttons { display: flex; gap: 10px; flex-wrap: wrap; margin: 1.1rem 0 .4rem; }
 details { margin-top: .8rem; font-size: .92rem; overflow-wrap: anywhere; }
 summary { cursor: pointer; color: var(--soft); }
+body[aria-busy], body[aria-busy] button { cursor: progress; }
