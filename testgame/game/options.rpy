@@ -1,0 +1,10 @@
+define config.name = "A Day at the Harbour"
+define config.version = "1.0"
+define config.save_directory = "harbour-test-1700000000"
+define config.screen_width = 640
+define config.screen_height = 360
+define config.window_title = "A Day at the Harbour"
+define config.has_sound = False
+define config.has_music = False
+define config.has_voice = False
+define config.main_menu_music = None

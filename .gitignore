@@ -1,0 +1,6 @@
+dist/
+testgame/game/cache/
+testgame/game/saves/
+testgame/**/*.rpyc
+testgame/**/*.rpymc
+testgame/*.txt
