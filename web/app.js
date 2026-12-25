@@ -66,6 +66,7 @@ function show(v) {
     return li;
   }));
   $("undo").disabled = !v.CanUndo;
+  $("full").disabled = false;
   $("full").hidden = $("undo-hint").hidden = !(v.CanUndo && v.PlayedSince);
   $("names").open = $("files").open = false;
   $("names").hidden = !v.Names.length;
@@ -130,10 +131,20 @@ async function browse(p) {
 $("browse").onclick = () => browse("");
 
 (async () => {
-  fetch("api/stay", { headers }).then((r) => r.body.getReader().read()).catch(() => {});
   const list = await call("api/games");
   if (!list) return;
   $("looking").textContent = "None found in Steam, itch, Downloads, Desktop, Documents or Games.";
   $("looking").hidden = list.Games.length > 0;
   $("games").replaceChildren(...list.Games.map((g) => button(g.Name, g.Path, () => open(g.Path))));
+})();
+
+// The app stops when this connection has been gone for a while.
+(async () => {
+  for (;;) {
+    try {
+      const reader = (await fetch("api/stay", { headers })).body.getReader();
+      while (!(await reader.read()).done);
+    } catch { /* try again: the computer may have been asleep */ }
+    await new Promise((done) => setTimeout(done, 2000));
+  }
 })();
