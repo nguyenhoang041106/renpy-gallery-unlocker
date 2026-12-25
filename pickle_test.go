@@ -129,7 +129,9 @@ sys.stdout.buffer.write(pickle.dumps(d,int(sys.stdin.read())))`
 			t.Fatalf("protocol %s: %v", proto, err)
 		}
 		got := pyRun(t, `import pickle,sys
-d=pickle.loads(sys.stdin.buffer.read())
+b=sys.stdin.buffer.read()
+d=pickle.loads(b)
+assert pickle._loads(b)==d
 print(sorted(d["seen"]),d["one"],d["again"] is d["one"],len(d["big"]),"999" in d["big"],d["n"][4]==2**80,d["n"][8]=="é")`, out)
 		if want := "[('a', 'b'), ('c', 'd'), ('e',)] {} True 2496 False True True"; got != want {
 			t.Errorf("protocol %s: got %s", proto, got)
