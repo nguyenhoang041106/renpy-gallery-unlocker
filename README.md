@@ -3,9 +3,9 @@
 A small Windows program that opens the picture gallery and the replay scenes
 of a Ren'Py game on your own PC, and can lock them again.
 
-Version 0.9. The parts for Windows have been tried with Wine, a stand-in for
-Windows, and with made-up games in the real Ren'Py engine. It has not been used
-with a published game yet.
+Version 0.9. It has been tried on GitHub's Windows test computers and with
+made-up games in the real Ren'Py engine. It has not been used on a normal
+Windows PC or with a published game yet.
 
 ## How to use it
 
